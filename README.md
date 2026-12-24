@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/banniere.svg" alt="Animation : un pouls de trades passe par un compteur de 60 secondes et ressort en bougies ; la dernière déclenche un événement price_spike" width="100%">
+
 # ₿ CryptoPulse ETL
 ### Pipeline de données temps réel pour les marchés crypto
 
@@ -10,10 +12,16 @@
 [![Power BI](https://img.shields.io/badge/Power_BI-Analytics-F2C811?style=for-the-badge&logo=powerbi&logoColor=black)](https://powerbi.microsoft.com/)
 [![GitHub](https://img.shields.io/badge/GitHub-amine--LabsCraft-181717?style=flat&logo=github)](https://github.com/amine-LabsCraft)
 [![Portfolio](https://img.shields.io/badge/Portfolio-amine--aitali--5752-00C7B7?style=flat&logo=netlify&logoColor=white)](https://amine-aitali-5752.netlify.app/)
+[![Dernier commit](https://img.shields.io/github/last-commit/amine-LabsCraft/Streaming-CryptoPulse-ETL?style=flat&label=dernier%20commit&color=F0B90B)](https://github.com/amine-LabsCraft/Streaming-CryptoPulse-ETL/commits/main)
+[![Licence MIT](https://img.shields.io/badge/licence-MIT-2EBD85?style=flat)](LICENSE)
 
 **Extraction WebSocket · Agrégation OHLCV · Stockage hybride · Détection d'événements · Business Intelligence**
 
+[Jouer](#soixante-secondes-pour-jouer) &nbsp;|&nbsp; [Architecture](#4-architecture-globale) &nbsp;|&nbsp; [Installer](#9-installation-locale-sous-windows) &nbsp;|&nbsp; [API](#22-api-fastapi) &nbsp;|&nbsp; [Power BI](#27-intégration-power-bi) &nbsp;|&nbsp; [Roadmap](#36-roadmap) &nbsp;|&nbsp; [FAQ](#37-faq) &nbsp;|&nbsp; [Auteur](#41-auteur-et-contribution)
+
 </div>
+
+Le marché crypto ne dort jamais et parle très vite. CryptoPulse est conçu pour l'écouter, résumer chaque minute en une bougie par symbole, et lever la main quand quelque chose sort de l'ordinaire.
 
 > [!IMPORTANT]
 > CryptoPulse ETL est un projet pédagogique de Data Engineering. Il ne constitue pas un système de trading, un conseil financier ou une garantie de disponibilité des données.
@@ -21,16 +29,56 @@
 > [!NOTE]
 > Cette documentation décrit une architecture de référence. Certains éléments, comme la rétention automatisée, les métriques Prometheus, Docker Compose ou les endpoints avancés, sont présentés comme recommandations d'industrialisation et doivent être implémentés s'ils ne figurent pas encore dans le code source.
 
+## Soixante secondes pour jouer
+
+Vous êtes le détecteur d'événements. Trois minutes de marché viennent de se fermer : laquelle mérite une alerte ?
+
+| Minute | Symbole | Open | High | Low | Close | Volume |
+|:---:|---|---:|---:|---:|---:|---|
+| **12:31** | `BTCUSDT` | 60 000 | 60 380 | 59 990 | 60 360 | 1,1 × la moyenne |
+| **12:32** | `ETHUSDT` | 3 000 | 3 010 | 2 995 | 3 001 | 2,3 × la moyenne |
+| **12:33** | `BTCUSDT` | 60 360 | 60 610 | 60 260 | 60 600 | 1,9 × la moyenne |
+
+Vos seuils : une variation de plus de **0,5 %**, un volume de plus de **2 fois** la moyenne récente, ou une amplitude de plus de **5 %**. Décidez, **puis** ouvrez les verdicts. Les chiffres sont inventés, les règles viennent de la [section 20](#20-détection-des-événements).
+
+<details>
+<summary><b>12:31, alerte ou pas ?</b></summary>
+<br>
+
+**Alerte `price_spike`.** Le prix prend 0,60 % en une minute, au-dessus du seuil de 0,5 %. La bougie va dans MySQL, l'événement dans MongoDB.
+
+</details>
+
+<details>
+<summary><b>12:32, alerte ou pas ?</b></summary>
+<br>
+
+**Alerte `high_volume`.** Le prix n'a presque pas bougé (+0,03 %), mais il s'est échangé 2,3 fois plus que d'habitude. Regarder seulement le prix ne suffit pas.
+
+</details>
+
+<details>
+<summary><b>12:33, alerte ou pas ?</b></summary>
+<br>
+
+**Aucune alerte.** Variation de 0,40 %, volume à 1,9 fois la moyenne, amplitude de 0,58 % : tout s'approche des seuils, rien ne les dépasse. La bougie va dans MySQL et MongoDB reste silencieux.
+
+</details>
+
 ## Table des matières
 
-1. [Présentation générale](#1-presentation-generale)
-2. [Objectifs et périmètre](#2-objectifs-et-perimetre)
-3. [Fonctionnalités](#3-fonctionnalites)
+<details>
+<summary><b>Ouvrir les 42 sections</b></summary>
+<br>
+
+1. [Présentation générale](#1-présentation-générale)
+2. [Objectifs et périmètre](#2-objectifs-et-périmètre)
+3. [Fonctionnalités](#3-fonctionnalités)
 4. [Architecture globale](#4-architecture-globale)
 5. [Principes de conception](#5-principes-de-conception)
-6. [Structure du dépôt](#6-structure-du-depot)
-7. [Flux de données de bout en bout](#7-flux-de-donnees-de-bout-en-bout)
-8. [Prérequis](#8-prerequis)
+6. [Structure du dépôt](#6-structure-du-dépôt)
+7. [Flux de données de bout en bout](#7-flux-de-données-de-bout-en-bout)
+8. [Prérequis](#8-prérequis)
 9. [Installation locale sous Windows](#9-installation-locale-sous-windows)
 10. [Installation sous Linux](#10-installation-sous-linux)
 11. [Configuration](#11-configuration)
@@ -38,33 +86,35 @@
 13. [Initialisation de MySQL](#13-initialisation-de-mysql)
 14. [Initialisation de MongoDB](#14-initialisation-de-mongodb)
 15. [Extraction depuis Binance](#15-extraction-depuis-binance)
-16. [Validation et qualité des données](#16-validation-et-qualite-des-donnees)
+16. [Validation et qualité des données](#16-validation-et-qualité-des-données)
 17. [Transformation minute par minute](#17-transformation-minute-par-minute)
-18. [Modèle de données MySQL](#18-modele-de-donnees-mysql)
-19. [Modèle documentaire MongoDB](#19-modele-documentaire-mongodb)
-20. [Détection des événements](#20-detection-des-evenements)
+18. [Modèle de données MySQL](#18-modèle-de-données-mysql)
+19. [Modèle documentaire MongoDB](#19-modèle-documentaire-mongodb)
+20. [Détection des événements](#20-détection-des-événements)
 21. [Orchestration du pipeline](#21-orchestration-du-pipeline)
 22. [API FastAPI](#22-api-fastapi)
-23. [Exécution du projet](#23-execution-du-projet)
-24. [Tests et stratégie qualité](#24-tests-et-strategie-qualite)
-25. [Observabilité et journalisation](#25-observabilite-et-journalisation)
-26. [Gestion du stockage et rétention](#26-gestion-du-stockage-et-retention)
-27. [Intégration Power BI](#27-integration-power-bi)
-28. [Sécurité](#28-securite)
-29. [Performances et capacité](#29-performances-et-capacite)
-30. [Résilience et reprise](#30-resilience-et-reprise)
-31. [Déploiement Docker](#31-deploiement-docker)
-32. [Déploiement systemd](#32-deploiement-systemd)
+23. [Exécution du projet](#23-exécution-du-projet)
+24. [Tests et stratégie qualité](#24-tests-et-stratégie-qualité)
+25. [Observabilité et journalisation](#25-observabilité-et-journalisation)
+26. [Gestion du stockage et rétention](#26-gestion-du-stockage-et-rétention)
+27. [Intégration Power BI](#27-intégration-power-bi)
+28. [Sécurité](#28-sécurité)
+29. [Performances et capacité](#29-performances-et-capacité)
+30. [Résilience et reprise](#30-résilience-et-reprise)
+31. [Déploiement Docker](#31-déploiement-docker)
+32. [Déploiement systemd](#32-déploiement-systemd)
 33. [CI/CD GitHub Actions](#33-cicd-github-actions)
-34. [Dépannage](#34-depannage)
-35. [Guide de développement](#35-guide-de-developpement)
+34. [Dépannage](#34-dépannage)
+35. [Guide de développement](#35-guide-de-développement)
 36. [Roadmap](#36-roadmap)
 37. [FAQ](#37-faq)
 38. [Glossaire](#38-glossaire)
-39. [Runbooks opérationnels](#39-runbooks-operationnels)
+39. [Runbooks opérationnels](#39-runbooks-opérationnels)
 40. [Annexes](#40-annexes)
 41. [Auteur et contribution](#41-auteur-et-contribution)
 42. [Licence](#42-licence)
+
+</details>
 
 ## 1. Présentation générale
 
@@ -116,7 +166,7 @@ MySQL ────────────────────────�
 
 ### 2.1 Objectifs fonctionnels
 
-- Ingestérer en direct les transactions de `BTCUSDT` et `ETHUSDT`.
+- Ingérer en direct les transactions de `BTCUSDT` et `ETHUSDT`.
 - Valider le symbole, le prix, la quantité et l'horodatage.
 - Calculer un snapshot par symbole pour chaque minute complète.
 - Persister des métriques cohérentes et interrogeables dans MySQL.
@@ -254,7 +304,7 @@ Les transformations sont déterministes et testables sans WebSocket réel.
 ## 6. Structure du dépôt
 
 ```text
-CryptoPulse-ETL/
+Streaming-CryptoPulse-ETL/
 ├── app/
 │   ├── __init__.py
 │   ├── main.py
@@ -374,8 +424,8 @@ mongosh --version
 ### 9.1 Cloner le dépôt
 
 ```powershell
-git clone https://github.com/amine-LabsCraft/CryptoPulse-ETL.git
-cd CryptoPulse-ETL
+git clone https://github.com/amine-LabsCraft/Streaming-CryptoPulse-ETL.git
+cd Streaming-CryptoPulse-ETL
 ```
 
 ### 9.2 Créer l'environnement
@@ -428,8 +478,8 @@ La portée `Process` limite la modification à la session PowerShell courante.
 ### 10.1 Cloner
 
 ```bash
-git clone https://github.com/amine-LabsCraft/CryptoPulse-ETL.git
-cd CryptoPulse-ETL
+git clone https://github.com/amine-LabsCraft/Streaming-CryptoPulse-ETL.git
+cd Streaming-CryptoPulse-ETL
 ```
 
 ### 10.2 Créer le venv
@@ -1863,6 +1913,10 @@ Non, ce sont des observations techniques configurables.
 
 ### 40.4 Catalogue détaillé des contrôles opérationnels
 
+<details>
+<summary><b>Déplier les 64 contrôles, répartis en 8 domaines</b></summary>
+<br>
+
 #### 40.4.1 Domaine Ingestion
 
 Les contrôles suivants s'appliquent au domaine **Ingestion**. Chaque contrôle doit avoir un propriétaire, une fréquence, une preuve et une réaction documentée.
@@ -2623,7 +2677,13 @@ Les contrôles suivants s'appliquent au domaine **BI**. Chaque contrôle doit av
 5. Vérifier le retour à la normale après correction.
 **Résultat attendu :** contrôle traçable, résultat explicable et absence de perte silencieuse.
 
+</details>
+
 ### 40.5 Scénarios de validation détaillés
+
+<details>
+<summary><b>Déplier les 96 scénarios, soit 16 composants et 6 cas chacun</b></summary>
+<br>
 
 #### 40.5.1 Connexion WebSocket
 
@@ -3457,6 +3517,8 @@ Cette série vérifie le comportement du composant **Arrêt propre** dans des co
 - **Preuve :** assertion automatisée, log corrélé au run et état persistant vérifié.
 - **Nettoyage :** supprimer les données de test ou réinitialiser la fixture.
 
+</details>
+
 ### 40.6 Dictionnaire étendu des champs
 
 | Champ | Type | Définition | Nullable | Règle |
@@ -3481,6 +3543,10 @@ Cette série vérifie le comportement du composant **Arrêt propre** dans des co
 | started_at | DATETIME | Début du run | Non | UTC |
 | finished_at | DATETIME | Fin du run | Oui | UTC |
 | status | VARCHAR | État du run | Non | Contrôlé |
+
+<details>
+<summary><b>Déplier la fiche de chacun des 20 champs</b></summary>
+<br>
 
 #### 40.6.1 `instrument_id`
 - **Type :** `BIGINT`
@@ -3642,6 +3708,8 @@ Cette série vérifie le comportement du composant **Arrêt propre** dans des co
 - **Contrôle qualité :** valider avant persistance et couvrir par un test automatisé.
 - **Évolution :** toute modification doit préserver la compatibilité ou être accompagnée d'une migration.
 
+</details>
+
 ### 40.7 Exemples de requêtes analytiques
 
 #### 40.7.1 Dernières minutes
@@ -3776,16 +3844,35 @@ Cette requête est un point de départ. Vérifiez le plan d'exécution, les inde
 
 ## 41. Auteur et contribution
 
-**Amine Ait Ali**
-Data Engineering · Lakehouse Architecture · Analytics Engineering
+<div align="center">
 
-- GitHub : [amine-LabsCraft](https://github.com/amine-LabsCraft)
-- Portfolio : [amine-aitali-5752.netlify.app](https://amine-aitali-5752.netlify.app/)
+<a href="https://amine-aitali-5752.netlify.app/"><img src="docs/images/signature.svg" alt="Signature animée : un pouls bat trois fois, dessine AAA, puis souligne le nom Amine Ait Ali" width="100%"></a>
+
+Trois battements, trois initiales : **AAA**.<br>
+La meilleure note des marchés, et la seule que ce dépôt distribue.
+
+**Amine Ait Ali** : [GitHub](https://github.com/amine-LabsCraft) · [portfolio](https://amine-aitali-5752.netlify.app/)
+
+</div>
+
+Un bug, une idée, un symbole à ajouter ? [Ouvrez une issue](https://github.com/amine-LabsCraft/Streaming-CryptoPulse-ETL/issues). Pour proposer du code, suivez le [guide de développement](#35-guide-de-développement), puis la [checklist de pull request](#402-checklist-de-pull-request).
+
+## 42. Licence
+
+Un dernier message arrive dans le flux. Il passe à la validation, comme les autres :
+
+| Vous voulez | Verdict |
+|---|:---:|
+| Utiliser, copier, modifier, distribuer ou vendre ce code | `valid` |
+| Retirer la notice de copyright ou le texte de la licence | `rejected` |
+| Obtenir une garantie | `rejected` |
+
+Projet sous [licence MIT](LICENSE).
 
 <div align="center">
 
 **CryptoPulse ETL · Construire un pipeline simple, observable et utile.**
 
-Made with Python, MySQL, MongoDB, FastAPI and Power BI.
+Arrêt propre : minute fermée, connexions libérées, README lu. [Relancer depuis le début](#-cryptopulse-etl)
 
 </div>
